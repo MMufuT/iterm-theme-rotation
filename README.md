@@ -26,8 +26,9 @@ Press `f` in any picker to add or remove a favorite (marked ★). Random
 rotation picks from favorites.
 
 Previews apply to every open iTerm2 tab and pane. Only Enter and launch
-rotation are recorded in history. `all` and `install` look for
-[iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes) next to
-this folder; set `ITERM_SCHEMES_DIR` to use another location.
+rotation are recorded in history. `all` and `install` download the schemes from
+[iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes) into
+`schemes/` (gitignored), and again only when that repo has new commits, so new
+themes show up on their own. Offline, the last download is used.
 
 Not supported inside tmux. State is kept in `~/.config/iterm-theme-rotation`.

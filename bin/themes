@@ -5,7 +5,8 @@ zmodload zsh/datetime
 
 repo=${0:A:h:h}
 state_dir=${ITERM_THEME_STATE_DIR:-$HOME/.config/iterm-theme-rotation}
-schemes_repo=${ITERM_SCHEMES_DIR:-${repo:h}/iTerm2-Color-Schemes}
+schemes=$repo/schemes
+upstream=mbadolato/iTerm2-Color-Schemes
 source $repo/history.zsh
 
 die() { print -ru2 -- "themes: $1"; exit 1 }
@@ -38,12 +39,38 @@ for n in plistlib.loads(sys.stdin.buffer.read()).get("Custom Color Presets", {})
 # Compares names ignoring case and punctuation, since import tools differ.
 key() { REPLY=${${(L)1}//[^[:alnum:]]/} }
 
-need_schemes_repo() {
-  [[ -d $schemes_repo/schemes ]] && return
-  print -r -- "iTerm2-Color-Schemes not found at $schemes_repo"
-  read -q "?Download it there now? (y/n) " || { print; exit 1 }
-  print
-  git clone --depth 1 https://github.com/mbadolato/iTerm2-Color-Schemes $schemes_repo || die "clone failed"
+# Downloads URL to FILE through macOS networking, which follows the system proxy
+# settings (e.g. a VPN's auto-config) that git and curl ignore.
+fetch() {
+  osascript -l JavaScript - "$@" >/dev/null 2>&1 <<'EOF'
+ObjC.import('Foundation')
+function run(argv) {
+  const data = $.NSData.dataWithContentsOfURL($.NSURL.URLWithString(argv[0]))
+  if (data.isNil() || !data.writeToFileAtomically(argv[1], true)) throw new Error('download failed')
+}
+EOF
+}
+
+# Downloads upstream's schemes into $schemes, but only when upstream has a new
+# commit, so new themes show up without keeping a clone. Offline, the last
+# download is used.
+sync_schemes() {
+  local refs=$schemes/.refs tgz=$schemes/.download.tgz sha
+  mkdir -p $schemes
+  fetch "https://github.com/$upstream/info/refs?service=git-upload-pack" $refs &&
+    sha=$(grep -aoE '[0-9a-f]{40} HEAD' $refs | cut -d' ' -f1)
+  rm -f $refs
+  if [[ -z $sha ]]; then
+    [[ -r $schemes/.sha ]] && return
+    die "can't reach github.com/$upstream to download color schemes"
+  fi
+  [[ -r $schemes/.sha && $(<$schemes/.sha) == $sha ]] && return
+  print -r -- "Downloading color schemes from github.com/$upstream..."
+  fetch https://codeload.github.com/$upstream/tar.gz/$sha $tgz &&
+    tar -xzf $tgz -C $schemes --strip-components 2 --include '*/schemes/*.itermcolors' ||
+    { rm -f $tgz; die "color scheme download failed" }
+  rm -f $tgz
+  print -r -- $sha >| $schemes/.sha
 }
 
 # ---------- picker ----------
@@ -53,7 +80,7 @@ apply() {
   for t in $others; do [[ -w $t ]] && print -rn -- $seq >> $t; done
 }
 
-# Sets $key_name to up, down, pgup, pgdn, enter, esc or the typed character.
+# Sets $key_name to up, down, left, right, pgup, pgdn, enter, esc or the typed character.
 read_key() {
   local k c seq=
   read -rsk1 k || { key_name=esc; return }
@@ -62,6 +89,8 @@ read_key() {
     case $seq in
       ('[A'|OA) key_name=up ;;
       ('[B'|OB) key_name=down ;;
+      ('[C'|OC) key_name=right ;;
+      ('[D'|OD) key_name=left ;;
       ('[5~') key_name=pgup ;;
       ('[6~') key_name=pgdn ;;
       ('') key_name=esc ;;
@@ -92,7 +121,8 @@ sample() {
 }
 
 # pick TITLE START: uses arrays $labels and $values, previews live.
-# Returns 0 with the chosen preset in $REPLY, or 1 after restoring.
+# Returns 0 with the chosen preset in $REPLY, or 1 after restoring (with $back
+# set when left was pressed, to return to the menu).
 pick() {
   local title=$1 sel=$2 top=1 rows i n query key_name mark notice=
   local -a shown
@@ -113,7 +143,7 @@ pick() {
     (( sel >= top + rows )) && top=$(( sel - rows + 1 ))
     printf '\e[H\e[2J'
     print -r -- "$title  $sel/$n"
-    print -r -- "up/down preview, f favorite/unfavorite, / search, enter keep, q cancel"
+    print -r -- "up/down preview, f favorite/unfavorite, / search, enter keep, left back, q quit"
     print -r -- "$notice"
     for (( i = top; i <= n && i < top + rows; i++ )); do
       mark=' '
@@ -141,7 +171,8 @@ pick() {
           (( $#shown )) || shown=( {1..$#values} )
           sel=1 top=1 ;;
       (enter) screen_off; REPLY=$values[shown[sel]]; return 0 ;;
-      (esc) [[ -n $current ]] && apply "$current"; screen_off; return 1 ;;
+      (left|esc) [[ $key_name == left ]] && back=1
+            [[ -n $current ]] && apply "$current"; screen_off; return 1 ;;
       (*) continue ;;
     esac
     apply "$values[shown[sel]]"
@@ -187,12 +218,12 @@ cmd_history() {
 
 cmd_all() {
   load_state
-  need_schemes_repo
+  sync_schemes
   local f name
   local -A have
   for name in ${(f)"$(installed_presets)"}; do key $name; have[$REPLY]=$name; done
   values=()
-  for f in $schemes_repo/schemes/*.itermcolors(N); do
+  for f in $schemes/*.itermcolors(N); do
     key ${f:t:r}; [[ -n $have[$REPLY] ]] && values+=( "$have[$REPLY]" )
   done
   (( $#values )) || die "none are installed yet; run: themes install"
@@ -202,12 +233,12 @@ cmd_all() {
 }
 
 cmd_install() {
-  need_schemes_repo
+  sync_schemes
   local f name
   local -A have
   local -a files all missing names
   for name in ${(f)"$(installed_presets)"}; do key $name; have[$REPLY]=1; done
-  all=( $schemes_repo/schemes/*.itermcolors(N) )
+  all=( $schemes/*.itermcolors(N) )
   for f in $all; do
     key ${f:t:r}
     [[ -n $have[$REPLY] ]] || { missing+=$f; names+=${f:t:r} }
@@ -215,24 +246,30 @@ cmd_install() {
   print -r -- "($(( $#all - $#missing ))/$#all) already installed, skipped."
   (( $#missing )) || { print "Nothing to install."; return }
 
-  # Only missing files are opened, so iTerm2 has no duplicates to ask about.
-  local i
-  for (( i = 1; i <= $#missing; i += 100 )); do
-    open -a iTerm "${(@)missing[i,i+99]}" || die "iTerm2 import failed"
-  done
+  # Writes the presets straight into iTerm2's preferences. Opening the files
+  # instead makes iTerm2 show a dialog for every preset that has to be dismissed.
+  osascript -l JavaScript - "${(@)missing}" >/dev/null <<'EOF' || die "iTerm2 import failed"
+ObjC.import('Foundation')
+function run(files) {
+  const prefs = $.NSUserDefaults.alloc.initWithSuiteName('com.googlecode.iterm2')
+  const current = prefs.objectForKey('Custom Color Presets')
+  const presets = current.isNil() ? $.NSMutableDictionary.alloc.init
+                                  : $.NSMutableDictionary.dictionaryWithDictionary(current)
+  for (const file of files) {
+    const colors = $.NSDictionary.dictionaryWithContentsOfFile(file)
+    if (!colors.isNil()) presets.setObjectForKey(colors, $(file).lastPathComponent.stringByDeletingPathExtension)
+  }
+  prefs.setObjectForKey(presets, 'Custom Color Presets')
+  prefs.synchronize
+}
+EOF
 
   local -a pending done_
-  local try
-  for try in {1..20}; do
-    have=()
-    for name in ${(f)"$(installed_presets)"}; do key $name; have[$REPLY]=1; done
-    pending=() done_=()
-    for name in $names; do
-      key $name
-      if [[ -n $have[$REPLY] ]]; then done_+=$name; else pending+=$name; fi
-    done
-    (( $#pending )) || break
-    sleep 1
+  have=()
+  for name in ${(f)"$(installed_presets)"}; do key $name; have[$REPLY]=1; done
+  for name in $names; do
+    key $name
+    if [[ -n $have[$REPLY] ]]; then done_+=$name; else pending+=$name; fi
   done
   (( $#done_ )) && { print -rl -- "+ "${^done_}; print "\n$#done_ installed." }
   (( $#pending )) && { print "\nNot confirmed:"; print -rl -- "- "${^pending} }
@@ -243,33 +280,38 @@ menu() {
   items=( "Favorite themes" "Theme history" "Browse all themes" "Install all themes" )
   cmds=( favorites history all install )
   local sel=1 i key_name
-  load_state
-  screen_on
-  # So the sample below is drawn in the current theme.
-  [[ -n $current ]] && printf '\e]1337;SetColors=preset=%s\a' "$current"
+  # Pressing left in a tool's picker comes back here; anything else exits.
   while true; do
-    printf '\e[H\e[2J'
-    print "themes   up/down, enter, q to quit\n"
-    print -r -- "Current theme: ${current:-unknown}"
-    sample; print
-    for i in {1..$#items}; do
-      if (( i == sel )); then print -r -- $'\e[7m> '"$items[i]"$'\e[0m'
-      else print -r -- "  $items[i]"; fi
+    load_state
+    screen_on
+    # So the sample below is drawn in the current theme.
+    [[ -n $current ]] && printf '\e]1337;SetColors=preset=%s\a' "$current"
+    while true; do
+      printf '\e[H\e[2J'
+      print "themes   up/down, enter/right open, q quit\n"
+      print -r -- "Current theme: ${current:-unknown}"
+      sample; print
+      for i in {1..$#items}; do
+        if (( i == sel )); then print -r -- $'\e[7m> '"$items[i]"$'\e[0m'
+        else print -r -- "  $items[i]"; fi
+      done
+      read_key
+      case $key_name in
+        (up) (( sel = sel > 1 ? sel - 1 : $#items )) ;;
+        (down) (( sel = sel < $#items ? sel + 1 : 1 )) ;;
+        (enter|right) break ;;
+        (esc) screen_off; return ;;
+      esac
     done
-    read_key
-    case $key_name in
-      (up) (( sel = sel > 1 ? sel - 1 : $#items )) ;;
-      (down) (( sel = sel < $#items ? sel + 1 : 1 )) ;;
-      (enter) break ;;
-      (esc) screen_off; return ;;
-    esac
+    screen_off
+    back=
+    cmd_$cmds[sel]
+    [[ -n $back ]] || return
   done
-  screen_off
-  cmd_$cmds[sel]
 }
 
 typeset -a labels values others favs
-typeset launch current
+typeset launch current back
 trap '[[ -n $current ]] && apply "$current"; screen_off; exit 130' INT TERM HUP
 
 case ${1:-menu} in
