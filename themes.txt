@@ -1,0 +1,32 @@
+# One iTerm2 color preset name per line, used by random rotation and switch-theme.
+CRT Amber
+Builtin Tango Dark
+Zacess Yellow on Black
+X Miami
+Vaporwave Sunset
+Sakura
+Rhoads Legacy
+Rhoads RR Black
+Rapture
+Rainbows and Unicorns Miami
+Purple Portal
+Phosglow
+Oxblood
+Nightfall
+Nebula Drift
+Motel Vacancy
+Mudhif Qir (Dark)
+Morocco Marrakech (Dark)
+Mona Lisa
+Mellow
+Medallion
+Hocus Pocus
+Grey Green
+Fun Forrest
+Forge Ember
+Forest Blue
+Floraverse
+Ember
+Elementary
+Canyon Walnut
+Oxocarbon

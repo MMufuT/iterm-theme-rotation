@@ -1,0 +1,82 @@
+#!/bin/zsh -f
+# Arrow-key picker for the presets in themes.txt, with live preview.
+# Up/Down (or k/j) preview, Enter keeps, q or Esc restores.
+emulate -R zsh
+
+repo=${0:A:h:h}
+state_dir=${ITERM_THEME_STATE_DIR:-$HOME/.config/iterm-theme-rotation}
+
+die() { print -ru2 -- "switch-theme: $1"; exit 1 }
+[[ -t 0 && -t 1 ]] || die "run this in an interactive terminal"
+[[ $TERM_PROGRAM == iTerm.app && -z $TMUX ]] || die "needs iTerm2, outside tmux"
+
+themes=( ${(f)"$(grep -Ev '^[[:space:]]*(#|$)' $repo/themes.txt)"} )
+(( $#themes )) || die "themes.txt is empty"
+
+launch= original=
+[[ -r $state_dir/state ]] && { IFS= read -r launch; IFS= read -r original } < $state_dir/state
+sel=${themes[(Ie)$original]}
+(( sel )) || sel=1
+top=1
+
+apply() { printf '\e]1337;SetColors=preset=%s\a' "$1" }
+
+draw() {
+  local rows=$(( ${${(s: :)"$(stty size)"}[1]} - 9 )) i
+  (( rows < 3 )) && rows=3
+  (( sel < top )) && top=$sel
+  (( sel >= top + rows )) && top=$(( sel - rows + 1 ))
+  printf '\e[H\e[2J'
+  print -r -- "Theme $sel/$#themes   up/down preview, enter keep, q cancel"
+  for (( i = top; i <= $#themes && i < top + rows; i++ )); do
+    if (( i == sel )); then print -r -- $'\e[7m> '"$themes[i]"$'\e[0m'
+    else print -r -- "  $themes[i]"; fi
+  done
+  print
+  for i in {0..7}; do printf '\e[4%dm   ' $i; done; printf '\e[0m\n'
+  for i in {0..7}; do printf '\e[10%dm   ' $i; done; printf '\e[0m\n'
+  print $'\e[33mcommit 3f9a2c1\e[0m \e[1;36m(HEAD -> \e[32mmain\e[36m)\e[0m'
+  print $'\e[31m- const ttl = 60\e[0m'
+  print $'\e[32m+ const ttl = 300_000\e[0m'
+}
+
+finish() { printf '\e[?25h\e[?1049l' }
+
+kept=0
+cancel() { [[ -n $original ]] && apply "$original"; finish }
+trap 'cancel; exit 130' INT TERM HUP
+
+printf '\e[?1049h\e[?25l'
+apply "$themes[sel]"
+while true; do
+  draw
+  read -rsk1 key || break
+  if [[ $key == $'\e' ]]; then
+    # Arrow keys arrive as Esc [ A or Esc O A; a lone Esc means cancel.
+    seq=
+    while read -rsk1 -t 0.05 c; do seq+=$c; [[ $c == [A-Za-z~] && $seq != O ]] && break; done
+    case $seq in
+      ('[A'|OA) key=k ;;
+      ('[B'|OB) key=j ;;
+      ('') key=q ;;
+      (*) continue ;;
+    esac
+  fi
+  case $key in
+    (k) (( sel = sel > 1 ? sel - 1 : $#themes )) ;;
+    (j) (( sel = sel < $#themes ? sel + 1 : 1 )) ;;
+    ($'\n'|$'\r') kept=1; break ;;
+    (q) break ;;
+    (*) continue ;;
+  esac
+  apply "$themes[sel]"
+done
+
+if (( kept )); then
+  finish
+  # New tabs in this iTerm2 run will use the kept theme.
+  if [[ -n $launch ]]; then print -r -- "$launch"$'\n'"$themes[sel]" >| $state_dir/state; fi
+  print -r -- "Theme set to $themes[sel]"
+else
+  cancel
+fi
