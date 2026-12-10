@@ -81,6 +81,16 @@ read_key() {
 screen_on() { printf '\e[?1049h\e[?25l' }
 screen_off() { printf '\e[?25h\e[?1049l' }
 
+sample() {
+  local i
+  print
+  for i in {0..7}; do printf '\e[4%dm   ' $i; done; printf '\e[0m\n'
+  for i in {0..7}; do printf '\e[10%dm   ' $i; done; printf '\e[0m\n'
+  print $'\e[33mcommit 3f9a2c1\e[0m \e[1;36m(HEAD -> \e[32mmain\e[36m)\e[0m'
+  print $'\e[31m- const ttl = 60\e[0m'
+  print $'\e[32m+ const ttl = 300_000\e[0m'
+}
+
 # pick TITLE START: uses arrays $labels and $values, previews live.
 # Returns 0 with the chosen preset in $REPLY, or 1 after restoring.
 pick() {
@@ -111,12 +121,7 @@ pick() {
       if (( i == sel )); then print -r -- $'\e[7m> '"$mark $labels[shown[i]]"$'\e[0m'
       else print -r -- "  $mark $labels[shown[i]]"; fi
     done
-    print
-    for i in {0..7}; do printf '\e[4%dm   ' $i; done; printf '\e[0m\n'
-    for i in {0..7}; do printf '\e[10%dm   ' $i; done; printf '\e[0m\n'
-    print $'\e[33mcommit 3f9a2c1\e[0m \e[1;36m(HEAD -> \e[32mmain\e[36m)\e[0m'
-    print $'\e[31m- const ttl = 60\e[0m'
-    print $'\e[32m+ const ttl = 300_000\e[0m'
+    sample
 
     read_key
     notice=
@@ -238,10 +243,15 @@ menu() {
   items=( "Favorite themes" "Theme history" "Browse all themes" "Install all themes" )
   cmds=( favorites history all install )
   local sel=1 i key_name
+  load_state
   screen_on
+  # So the sample below is drawn in the current theme.
+  [[ -n $current ]] && printf '\e]1337;SetColors=preset=%s\a' "$current"
   while true; do
     printf '\e[H\e[2J'
     print "themes   up/down, enter, q to quit\n"
+    print -r -- "Current theme: ${current:-unknown}"
+    sample; print
     for i in {1..$#items}; do
       if (( i == sel )); then print -r -- $'\e[7m> '"$items[i]"$'\e[0m'
       else print -r -- "  $items[i]"; fi
