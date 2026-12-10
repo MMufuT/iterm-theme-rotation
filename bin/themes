@@ -1,0 +1,269 @@
+#!/bin/zsh -f
+# Theme tools for iTerm2: themes [favorites|history|all|install]
+emulate -R zsh
+zmodload zsh/datetime
+
+repo=${0:A:h:h}
+state_dir=${ITERM_THEME_STATE_DIR:-$HOME/.config/iterm-theme-rotation}
+schemes_repo=${ITERM_SCHEMES_DIR:-${repo:h}/iTerm2-Color-Schemes}
+source $repo/history.zsh
+
+die() { print -ru2 -- "themes: $1"; exit 1 }
+[[ -t 0 && -t 1 ]] || die "run this in an interactive terminal"
+[[ $TERM_PROGRAM == iTerm.app && -z $TMUX ]] || die "needs iTerm2, outside tmux"
+
+favorites_file=$repo/favorites.txt
+favorites() { grep -Ev '^[[:space:]]*(#|$)' $favorites_file }
+
+# Adds the preset to favorites, or removes it if it is already there.
+toggle_favorite() {
+  local line
+  local -a lines
+  lines=( "${(@f)"$(<$favorites_file)"}" )
+  if (( ${lines[(Ie)$1]} )); then
+    lines=( "${(@)lines:#${(b)1}}" ); notice="Removed from favorites: $1"
+  else
+    lines+=( "$1" ); notice="Added to favorites: $1"
+  fi
+  print -rl -- "${(@)lines}" >| $favorites_file
+  favs=( ${(f)"$(favorites)"} )
+}
+
+installed_presets() {
+  defaults export com.googlecode.iterm2 - | python3 -I -c '
+import plistlib, sys
+for n in plistlib.loads(sys.stdin.buffer.read()).get("Custom Color Presets", {}): print(n)'
+}
+
+# Compares names ignoring case and punctuation, since import tools differ.
+key() { REPLY=${${(L)1}//[^[:alnum:]]/} }
+
+need_schemes_repo() {
+  [[ -d $schemes_repo/schemes ]] && return
+  print -r -- "iTerm2-Color-Schemes not found at $schemes_repo"
+  read -q "?Download it there now? (y/n) " || { print; exit 1 }
+  print
+  git clone --depth 1 https://github.com/mbadolato/iTerm2-Color-Schemes $schemes_repo || die "clone failed"
+}
+
+# ---------- picker ----------
+apply() {
+  local seq=$'\e]1337;SetColors=preset='$1$'\a' t
+  print -rn -- $seq
+  for t in $others; do [[ -w $t ]] && print -rn -- $seq >> $t; done
+}
+
+# Sets $key_name to up, down, pgup, pgdn, enter, esc or the typed character.
+read_key() {
+  local k c seq=
+  read -rsk1 k || { key_name=esc; return }
+  if [[ $k == $'\e' ]]; then
+    while read -rsk1 -t 0.05 c; do seq+=$c; [[ $c == [A-Za-z~] && $seq != O ]] && break; done
+    case $seq in
+      ('[A'|OA) key_name=up ;;
+      ('[B'|OB) key_name=down ;;
+      ('[5~') key_name=pgup ;;
+      ('[6~') key_name=pgdn ;;
+      ('') key_name=esc ;;
+      (*) key_name= ;;
+    esac
+    return
+  fi
+  case $k in
+    (k) key_name=up ;;
+    (j) key_name=down ;;
+    ($'\n'|$'\r') key_name=enter ;;
+    (q) key_name=esc ;;
+    (*) key_name=$k ;;
+  esac
+}
+
+screen_on() { printf '\e[?1049h\e[?25l' }
+screen_off() { printf '\e[?25h\e[?1049l' }
+
+# pick TITLE START: uses arrays $labels and $values, previews live.
+# Returns 0 with the chosen preset in $REPLY, or 1 after restoring.
+pick() {
+  local title=$1 sel=$2 top=1 rows i n query key_name mark notice=
+  local -a shown
+  shown=( {1..$#values} )
+  local list
+  list=$(osascript -e 'tell application "iTerm2" to get tty of every session of every tab of every window' 2>/dev/null)
+  others=( ${(s:, :)list} )
+  others=( ${others:#$TTY} )
+
+  favs=( ${(f)"$(favorites)"} )
+  screen_on
+  apply "$values[shown[sel]]"
+  while true; do
+    n=$#shown
+    rows=$(( ${${(s: :)"$(stty size)"}[1]} - 11 ))
+    (( rows < 3 )) && rows=3
+    (( sel < top )) && top=$sel
+    (( sel >= top + rows )) && top=$(( sel - rows + 1 ))
+    printf '\e[H\e[2J'
+    print -r -- "$title  $sel/$n"
+    print -r -- "up/down preview, f favorite/unfavorite, / search, enter keep, q cancel"
+    print -r -- "$notice"
+    for (( i = top; i <= n && i < top + rows; i++ )); do
+      mark=' '
+      (( ${favs[(Ie)$values[shown[i]]]} )) && mark='★'
+      if (( i == sel )); then print -r -- $'\e[7m> '"$mark $labels[shown[i]]"$'\e[0m'
+      else print -r -- "  $mark $labels[shown[i]]"; fi
+    done
+    print
+    for i in {0..7}; do printf '\e[4%dm   ' $i; done; printf '\e[0m\n'
+    for i in {0..7}; do printf '\e[10%dm   ' $i; done; printf '\e[0m\n'
+    print $'\e[33mcommit 3f9a2c1\e[0m \e[1;36m(HEAD -> \e[32mmain\e[36m)\e[0m'
+    print $'\e[31m- const ttl = 60\e[0m'
+    print $'\e[32m+ const ttl = 300_000\e[0m'
+
+    read_key
+    notice=
+    case $key_name in
+      (f) toggle_favorite "$values[shown[sel]]"; continue ;;
+      (up) (( sel = sel > 1 ? sel - 1 : n )) ;;
+      (down) (( sel = sel < n ? sel + 1 : 1 )) ;;
+      (pgup) (( sel = sel > rows ? sel - rows : 1 )) ;;
+      (pgdn) (( sel = sel + rows < n ? sel + rows : n )) ;;
+      (/) printf '\e[?25h'
+          read -r "query?search (empty shows all): "
+          printf '\e[?25l'
+          shown=()
+          for (( i = 1; i <= $#labels; i++ )); do
+            [[ ${(L)labels[i]} == *${(b)${(L)query}}* ]] && shown+=$i
+          done
+          (( $#shown )) || shown=( {1..$#values} )
+          sel=1 top=1 ;;
+      (enter) screen_off; REPLY=$values[shown[sel]]; return 0 ;;
+      (esc) [[ -n $current ]] && apply "$current"; screen_off; return 1 ;;
+      (*) continue ;;
+    esac
+    apply "$values[shown[sel]]"
+  done
+}
+
+# Records an Enter as a real switch. Previewing never gets here.
+keep() {
+  if [[ $1 != "$current" ]]; then theme_history_add "$1"; fi
+  print -r -- "$launch"$'\n'"$1" >| $state_dir/state
+  print -r -- "Theme set to $1"
+}
+
+load_state() {
+  launch= current=
+  mkdir -p $state_dir
+  [[ -r $state_dir/state ]] && { IFS= read -r launch; IFS= read -r current } < $state_dir/state
+}
+
+# ---------- tools ----------
+cmd_favorites() {
+  load_state
+  values=( ${(f)"$(favorites)"} ); labels=( $values )
+  (( $#values )) || die "no favorites yet; add some with: themes all"
+  local start=${values[(Ie)$current]}
+  pick "Favorite themes" $(( start ? start : 1 )) && keep $REPLY
+}
+
+cmd_history() {
+  load_state
+  [[ -s $state_dir/history ]] || { print "No theme history yet."; return }
+  local line when
+  local -x TZ=America/New_York
+  labels=() values=()
+  while IFS= read -r line; do
+    strftime -s when '%b %d %Y  %I:%M %p %Z' ${line%%$'\t'*}
+    values+=( "${line#*$'\t'}" )
+    labels+=( "$when   ${line#*$'\t'}" )
+  done < $state_dir/history
+  # Newest is at the bottom and selected first; scroll up to go back.
+  pick "History" $#values && keep $REPLY
+}
+
+cmd_all() {
+  load_state
+  need_schemes_repo
+  local f name
+  local -A have
+  for name in ${(f)"$(installed_presets)"}; do key $name; have[$REPLY]=$name; done
+  values=()
+  for f in $schemes_repo/schemes/*.itermcolors(N); do
+    key ${f:t:r}; [[ -n $have[$REPLY] ]] && values+=( "$have[$REPLY]" )
+  done
+  (( $#values )) || die "none are installed yet; run: themes install"
+  labels=( $values )
+  local start=${values[(Ie)$current]}
+  pick "All themes" $(( start ? start : 1 )) && keep $REPLY
+}
+
+cmd_install() {
+  need_schemes_repo
+  local f name
+  local -A have
+  local -a files all missing names
+  for name in ${(f)"$(installed_presets)"}; do key $name; have[$REPLY]=1; done
+  all=( $schemes_repo/schemes/*.itermcolors(N) )
+  for f in $all; do
+    key ${f:t:r}
+    [[ -n $have[$REPLY] ]] || { missing+=$f; names+=${f:t:r} }
+  done
+  print -r -- "($(( $#all - $#missing ))/$#all) already installed, skipped."
+  (( $#missing )) || { print "Nothing to install."; return }
+
+  # Only missing files are opened, so iTerm2 has no duplicates to ask about.
+  local i
+  for (( i = 1; i <= $#missing; i += 100 )); do
+    open -a iTerm "${(@)missing[i,i+99]}" || die "iTerm2 import failed"
+  done
+
+  local -a pending done_
+  local try
+  for try in {1..20}; do
+    have=()
+    for name in ${(f)"$(installed_presets)"}; do key $name; have[$REPLY]=1; done
+    pending=() done_=()
+    for name in $names; do
+      key $name
+      if [[ -n $have[$REPLY] ]]; then done_+=$name; else pending+=$name; fi
+    done
+    (( $#pending )) || break
+    sleep 1
+  done
+  (( $#done_ )) && { print -rl -- "+ "${^done_}; print "\n$#done_ installed." }
+  (( $#pending )) && { print "\nNot confirmed:"; print -rl -- "- "${^pending} }
+}
+
+menu() {
+  local -a items cmds
+  items=( "Favorite themes" "Theme history" "Browse all themes" "Install all themes" )
+  cmds=( favorites history all install )
+  local sel=1 i key_name
+  screen_on
+  while true; do
+    printf '\e[H\e[2J'
+    print "themes   up/down, enter, q to quit\n"
+    for i in {1..$#items}; do
+      if (( i == sel )); then print -r -- $'\e[7m> '"$items[i]"$'\e[0m'
+      else print -r -- "  $items[i]"; fi
+    done
+    read_key
+    case $key_name in
+      (up) (( sel = sel > 1 ? sel - 1 : $#items )) ;;
+      (down) (( sel = sel < $#items ? sel + 1 : 1 )) ;;
+      (enter) break ;;
+      (esc) screen_off; return ;;
+    esac
+  done
+  screen_off
+  cmd_$cmds[sel]
+}
+
+typeset -a labels values others favs
+typeset launch current
+trap '[[ -n $current ]] && apply "$current"; screen_off; exit 130' INT TERM HUP
+
+case ${1:-menu} in
+  (menu) menu ;;
+  (favorites|history|all|install) cmd_$1 ;;
+  (*) die "usage: themes [favorites|history|all|install]" ;;
+esac

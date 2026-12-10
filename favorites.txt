@@ -1,4 +1,4 @@
-# One iTerm2 color preset name per line, used by random rotation and switch-theme.
+# Favorite themes: one iTerm2 color preset name per line.
 CRT Amber
 Builtin Tango Dark
 Zacess Yellow on Black
@@ -9,7 +9,6 @@ Rhoads Legacy
 Rhoads RR Black
 Rapture
 Rainbows and Unicorns Miami
-Purple Portal
 Phosglow
 Oxblood
 Nightfall
@@ -30,3 +29,4 @@ Ember
 Elementary
 Canyon Walnut
 Oxocarbon
+Purple Portal

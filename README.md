@@ -1,19 +1,33 @@
 # iterm-theme-rotation
 
-Random iTerm2 color preset on each app launch, plus an arrow-key theme picker.
+Random iTerm2 color preset on each app launch, plus `themes`, a small theme tool suite.
 
 ## Install
 
-1. Import the presets named in `themes.txt` into iTerm2.
+1. Import the presets named in `favorites.txt` into iTerm2.
 2. Add this near the top of `~/.zshrc` (above Powerlevel10k instant prompt):
 
        source /path/to/iterm-theme-rotation/rotate.zsh
 
 ## Use
 
-- Quit and reopen iTerm2 for a new random theme (never the previous one).
-- Run `switch-theme`: up/down previews live, Enter keeps, q or Esc restores.
-- The picker changes every open iTerm2 tab and pane.
-- Edit `themes.txt` to change the list, one preset name per line.
+Quit and reopen iTerm2 for a new random theme (never the previous one).
+
+Run `themes` for a menu, or go straight to a tool:
+
+| Command | What it does |
+|---|---|
+| `themes favorites` | Pick from your favorites (`favorites.txt`) with live preview |
+| `themes history` | Last 100 theme loads with Eastern time, newest at the bottom |
+| `themes all` | Pick from every installed scheme in iTerm2-Color-Schemes |
+| `themes install` | Import schemes that aren't installed yet, skipping the rest |
+
+Press `f` in any picker to add or remove a favorite (marked ★). Random
+rotation picks from favorites.
+
+Previews apply to every open iTerm2 tab and pane. Only Enter and launch
+rotation are recorded in history. `all` and `install` look for
+[iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes) next to
+this folder; set `ITERM_SCHEMES_DIR` to use another location.
 
 Not supported inside tmux. State is kept in `~/.config/iterm-theme-rotation`.

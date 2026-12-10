@@ -1,8 +1,9 @@
-# Source this from ~/.zshrc. Applies a random color preset from themes.txt once
-# per iTerm2 launch (new tabs and splits match), and defines `switch-theme`.
+# Source this from ~/.zshrc. Applies a random color preset from favorites.txt once
+# per iTerm2 launch (new tabs and splits match), and defines `themes`.
 typeset -g ITERM_THEME_REPO=${${(%):-%x}:A:h}
 
-switch-theme() { "$ITERM_THEME_REPO/bin/switch-theme" "$@" }
+source $ITERM_THEME_REPO/history.zsh
+themes() { "$ITERM_THEME_REPO/bin/themes" "$@" }
 
 () {
   emulate -L zsh
@@ -10,7 +11,7 @@ switch-theme() { "$ITERM_THEME_REPO/bin/switch-theme" "$@" }
 
   local state_dir=${ITERM_THEME_STATE_DIR:-$HOME/.config/iterm-theme-rotation}
   local -a themes pool
-  themes=( ${(f)"$(grep -Ev '^[[:space:]]*(#|$)' $ITERM_THEME_REPO/themes.txt 2>/dev/null)"} )
+  themes=( ${(f)"$(grep -Ev '^[[:space:]]*(#|$)' $ITERM_THEME_REPO/favorites.txt 2>/dev/null)"} )
   (( $#themes )) || return 0
 
   # Identifies this run of the app by its process id and start time.
@@ -32,6 +33,7 @@ switch-theme() { "$ITERM_THEME_REPO/bin/switch-theme" "$@" }
     local rand=$(od -An -N4 -tu4 /dev/urandom)
     theme=$pool[$(( ${rand// /} % $#pool + 1 ))]
     print -r -- "$launch"$'\n'"$theme" >| $state_dir/state
+    theme_history_add "$theme"
   fi
   zsystem flock -u $fd
 
