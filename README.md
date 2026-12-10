@@ -13,6 +13,7 @@ Random iTerm2 color preset on each app launch, plus an arrow-key theme picker.
 
 - Quit and reopen iTerm2 for a new random theme (never the previous one).
 - Run `switch-theme`: up/down previews live, Enter keeps, q or Esc restores.
+- The picker changes every open iTerm2 tab and pane.
 - Edit `themes.txt` to change the list, one preset name per line.
 
 Not supported inside tmux. State is kept in `~/.config/iterm-theme-rotation`.
