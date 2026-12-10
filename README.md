@@ -9,6 +9,10 @@ Random iTerm2 color preset on each app launch, plus `themes`, a small theme tool
 
        source /path/to/iterm-theme-rotation/rotate.zsh
 
+3. To stop new tabs flashing the old colors, open a new shell, then in iTerm2 go
+   to Settings > Profiles, select `Theme Rotation`, and choose Other Actions >
+   Set as Default. It inherits everything but colors from your `Default` profile.
+
 ## Use
 
 Quit and reopen iTerm2 for a new random theme (never the previous one).

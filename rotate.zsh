@@ -3,6 +3,7 @@
 typeset -g ITERM_THEME_REPO=${${(%):-%x}:A:h}
 
 source $ITERM_THEME_REPO/history.zsh
+source $ITERM_THEME_REPO/profile.zsh
 themes() { "$ITERM_THEME_REPO/bin/themes" "$@" }
 
 () {
@@ -34,6 +35,9 @@ themes() { "$ITERM_THEME_REPO/bin/themes" "$@" }
     theme=$pool[$(( ${rand// /} % $#pool + 1 ))]
     print -r -- "$launch"$'\n'"$theme" >| $state_dir/state
     theme_history_add "$theme"
+    theme_profile_write "$theme"
+  elif [[ ! -e $theme_profile_file ]]; then
+    theme_profile_write "$theme"
   fi
   zsystem flock -u $fd
 

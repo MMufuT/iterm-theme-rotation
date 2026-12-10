@@ -8,6 +8,7 @@ state_dir=${ITERM_THEME_STATE_DIR:-$HOME/.config/iterm-theme-rotation}
 schemes=$repo/schemes
 upstream=mbadolato/iTerm2-Color-Schemes
 source $repo/history.zsh
+source $repo/profile.zsh
 
 die() { print -ru2 -- "themes: $1"; exit 1 }
 [[ -t 0 && -t 1 ]] || die "run this in an interactive terminal"
@@ -183,6 +184,7 @@ pick() {
 keep() {
   if [[ $1 != "$current" ]]; then theme_history_add "$1"; fi
   print -r -- "$launch"$'\n'"$1" >| $state_dir/state
+  theme_profile_write "$1"
   print -r -- "Theme set to $1"
 }
 
